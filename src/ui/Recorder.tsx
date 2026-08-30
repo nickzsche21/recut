@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { captureSupported, listDevices, primeDevicePermissions, startCapture, type CaptureHandle } from '../lib/capture';
 import { listTakes, deleteTake, takeToRecording, type StoredTake } from '../lib/persist';
 import { useStore } from '../lib/store';
+import type { MotionSample } from '../lib/types';
 import { formatTime } from '../lib/util';
+import LivePreview from './LivePreview';
 import {
   IconCam,
   IconCamOff,
@@ -15,6 +17,7 @@ import {
   IconSpeaker,
   IconStop,
   IconTrash,
+  IconZoom,
 } from './Icons';
 import { Kbd } from './bits';
 
@@ -43,6 +46,9 @@ export default function Recorder() {
   const handleRef = useRef<CaptureHandle | null>(null);
   const previewRef = useRef<HTMLVideoElement>(null);
   const supported = captureSupported();
+
+  // Stable identity so the preview's render loop is never torn down mid-take.
+  const peek = useCallback(() => handleRef.current?.peek() ?? null, []);
 
   const refreshTakes = useCallback(() => {
     void listTakes().then(setTakes);
@@ -167,6 +173,7 @@ export default function Recorder() {
         paused={paused}
         activity={activity}
         previewRef={previewRef}
+        peek={peek}
         onPauseToggle={() => {
           const h = handleRef.current;
           if (!h) return;
@@ -440,6 +447,7 @@ function RecordingView({
   paused,
   activity,
   previewRef,
+  peek,
   onPauseToggle,
   onStop,
   onCancel,
@@ -450,10 +458,12 @@ function RecordingView({
   paused: boolean;
   activity: number;
   previewRef: React.RefObject<HTMLVideoElement | null>;
+  peek: () => MotionSample | null;
   onPauseToggle: () => void;
   onStop: () => void;
   onCancel: () => void;
 }) {
+  const [zooming, setZooming] = useState(false);
   return (
     <div className="min-h-full grid place-items-center px-6">
       <div className="w-full max-w-2xl text-center rise">
@@ -471,14 +481,21 @@ function RecordingView({
           </div>
         )}
 
-        <div className="panel overflow-hidden mb-6">
-          <video
-            ref={previewRef}
-            autoPlay
-            muted
-            playsInline
-            className="w-full aspect-video object-contain bg-ink-950"
-          />
+        <div className="panel overflow-hidden mb-6 relative">
+          <LivePreview videoRef={previewRef} peek={peek} onZoomingChange={setZooming} />
+          <video ref={previewRef} autoPlay muted playsInline className="hidden" />
+
+          {zooming && (
+            <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-accent-500/85 backdrop-blur text-[11px] font-medium text-white">
+              <IconZoom size={11} />
+              Zooming
+            </div>
+          )}
+
+          <div className="absolute bottom-2.5 left-2.5 right-2.5 text-[11px] text-ink-300/90 bg-ink-950/70 backdrop-blur rounded-lg px-2 py-1 text-left">
+            This is the live look. The final zooms are worked out from the whole take when you stop —
+            and every one of them stays editable.
+          </div>
         </div>
 
         {phase === 'recording' && (

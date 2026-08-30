@@ -35,6 +35,8 @@ lives in the tab and in IndexedDB until you delete it.
 - Whole screen, a window, or a browser tab
 - Microphone and system audio, mixed into one track through Web Audio
 - Webcam captured as a separate track, so you can restyle the overlay after the fact
+- **Live composited preview** — the wallpaper, framing and an auto-zoom that follows you, visible
+  while you record rather than as a surprise after you stop
 - Countdown, pause/resume, and a live activity meter
 
 **Editing**
@@ -86,9 +88,19 @@ windows, playing video: high energy, high spread — nothing worth magnifying.
 
 A zoom is emitted where energy stays above a threshold *and* spread stays below one for longer
 than a minimum hold. Short gaps are bridged so a pause mid-task doesn't split one zoom in two,
-the focal point is the median of the smoothed centroids, and magnification scales inversely with
-how tight the activity was. Sharp localised spikes in energy — a button depressing, a menu
-opening — become the interaction ripples.
+the focal point is the median of the smoothed centroids, and magnification maps from how tight
+the activity was. Sharp localised spikes in energy — a button depressing, a menu opening —
+become the interaction ripples.
+
+**Both thresholds are derived from each recording's own distribution, not fixed constants.** This
+is the part that matters. Typing in an editor moves a few hundred pixels; a dashboard repaint
+moves tens of thousands. Any absolute threshold that suits one silently detects nothing in the
+other — an early build of this shipped with constants tuned against a synthetic test clip and
+found exactly zero zooms on real screen activity. So the idle floor is a fraction of the take's
+typical energy, the energy gate only has to clear that floor, and spread does the real
+discriminating, since scrolling and typing carry similar energy but only one is localised. The
+spread gate is capped, which is what stops a recording of a video playing — no concentrated
+activity anywhere — from having its gate stretched until everything qualifies.
 
 Sensitivity, maximum magnification, and minimum hold are all live in the inspector; redetecting
 replaces the automatic zooms and leaves any you made by hand alone.
@@ -99,13 +111,13 @@ replaces the automatic zooms and leaves any you made by hand alone.
 src/
   lib/
     capture.ts      getDisplayMedia + MediaRecorder, audio mixing, live motion tracking
-    motion.ts       motion samples -> zoom events + click marks
+    motion.ts       motion samples -> zoom events + click marks (adaptive thresholds)
     timemap.ts      source time <-> output time under trim, cuts and speed ramps
     render.ts       the canvas compositor — one pure function per frame
     exporter.ts     mediabunny: hardware decode -> composite -> hardware encode
     persist.ts      IndexedDB take storage
     store.ts        zustand state, undo/redo
-  ui/               recorder, editor, timeline, inspector, export dialog
+  ui/               recorder, live preview, editor, timeline, inspector, export dialog
 ```
 
 Two decisions carry most of the weight:

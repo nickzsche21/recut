@@ -1,0 +1,29 @@
+{
+  "name": "recut",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Browser-native screen studio. Record, auto-zoom, and export polished demos without installing anything.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "dependencies": {
+    "gifenc": "^1.0.3",
+    "mediabunny": "^1.55.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.1.7",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3",
+    "vite": "^7.1.0"
+  }
+}

@@ -1,0 +1,184 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink-950: #08080b;
+  --color-ink-900: #0c0c11;
+  --color-ink-850: #121218;
+  --color-ink-800: #17171f;
+  --color-ink-700: #21212b;
+  --color-ink-600: #2e2e3a;
+  --color-ink-500: #454553;
+  --color-ink-400: #6d6d80;
+  --color-ink-300: #9a9aae;
+  --color-ink-200: #c8c8d6;
+  --color-ink-100: #ececf2;
+  --color-rec-500: #f43f5e;
+  --color-rec-400: #fb7185;
+  --color-accent-500: #8b5cf6;
+  --font-sans: 'Inter var', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-ink-950);
+    color: var(--color-ink-100);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-rec-500) 40%, transparent);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-ink-700);
+    border-radius: 99px;
+    border: 2px solid var(--color-ink-950);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-ink-600);
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent-500);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .panel {
+    background: var(--color-ink-900);
+    border: 1px solid var(--color-ink-800);
+    border-radius: 14px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 10px;
+    font-size: 0.8125rem;
+    font-weight: 550;
+    padding: 0.5rem 0.85rem;
+    border: 1px solid transparent;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 90ms ease;
+    white-space: nowrap;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-ghost {
+    color: var(--color-ink-200);
+    background: transparent;
+    border-color: var(--color-ink-700);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--color-ink-800);
+    border-color: var(--color-ink-600);
+  }
+
+  .btn-solid {
+    color: white;
+    background: var(--color-ink-700);
+  }
+  .btn-solid:hover:not(:disabled) {
+    background: var(--color-ink-600);
+  }
+
+  .btn-rec {
+    color: white;
+    background: linear-gradient(180deg, var(--color-rec-400), var(--color-rec-500));
+    box-shadow: 0 6px 20px -6px color-mix(in oklab, var(--color-rec-500) 70%, transparent);
+  }
+  .btn-rec:hover:not(:disabled) {
+    filter: brightness(1.07);
+  }
+
+  .field-label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-ink-400);
+  }
+
+  .swatch {
+    border-radius: 8px;
+    border: 1px solid var(--color-ink-700);
+    transition: transform 110ms ease, border-color 110ms ease;
+  }
+  .swatch:hover {
+    transform: scale(1.06);
+  }
+  .swatch[data-active='true'] {
+    border-color: var(--color-ink-100);
+    box-shadow: 0 0 0 2px var(--color-ink-950), 0 0 0 3px var(--color-ink-100);
+  }
+}
+
+@keyframes pulse-rec {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.rec-dot {
+  animation: pulse-rec 1.4s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise { animation: rise 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--color-ink-700);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  border-radius: 99px;
+  background: var(--color-ink-100);
+  border: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+input[type='range']:disabled::-webkit-slider-thumb {
+  background: var(--color-ink-500);
+}

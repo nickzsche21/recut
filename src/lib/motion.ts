@@ -1,4 +1,4 @@
-import type { ClickMark, MotionSample, ZoomEvent } from './types';
+import type { ClickMark, CursorSample, MotionSample, ZoomEvent } from './types';
 import { clamp, uid } from './util';
 
 export type AutoZoomOptions = {
@@ -86,7 +86,9 @@ function findRuns(sm: MotionSample[], gates: Gates, minHold: number) {
 }
 
 /**
- * Turns a stream of motion readings into zoom events.
+ * Fallback path: turns raw motion readings into zoom events when the pointer
+ * could not be tracked (heavy animation, video playback, a theme the detector
+ * cannot pick a pointer out of).
  *
  * A zoom is earned when activity stays energetic *and* spatially concentrated
  * for long enough — that pattern means the user is working in one spot, which
@@ -98,7 +100,7 @@ function findRuns(sm: MotionSample[], gates: Gates, minHold: number) {
  * few hundred pixels while a dashboard repaints thousands, and any constant that
  * suits one silently detects nothing in the other.
  */
-export function buildAutoZooms(
+export function buildAutoZoomsFromMotion(
   samples: MotionSample[],
   duration: number,
   opts: AutoZoomOptions = defaultAutoZoom,
@@ -164,6 +166,7 @@ export function buildAutoZooms(
       ramp,
       ease: 'smooth',
       auto: true,
+      follow: false,
     });
   }
 
@@ -171,15 +174,7 @@ export function buildAutoZooms(
   zooms.sort((a, b) => b.scale * (b.end - b.start) - a.scale * (a.end - a.start));
   const kept = zooms.slice(0, opts.maxEvents).sort((a, b) => a.start - b.start);
 
-  // Drop overlaps left over after sorting, keeping the earlier event.
-  const final: ZoomEvent[] = [];
-  for (const z of kept) {
-    const prev = final[final.length - 1];
-    if (prev && z.start < prev.end + 0.25) continue;
-    final.push(z);
-  }
-
-  return { zooms: final, clicks: detectClicks(sm, gates.spread) };
+  return { zooms: resolveOverlaps(kept, opts.minHold), clicks: detectClicks(sm, gates.spread) };
 }
 
 /**
@@ -210,4 +205,150 @@ function detectClicks(sm: MotionSample[], spreadGate: number): ClickMark[] {
     }
   }
   return clicks.slice(0, 400);
+}
+
+
+/**
+ * Primary path: build zooms from the recovered pointer track.
+ *
+ * Where the pointer *dwells* is where the work is happening — the same signal a
+ * native recorder gets for free from the OS cursor API. A dwell is a maximal
+ * span whose positions stay inside a small box; its tightness sets the
+ * magnification, and the zoom is marked `follow` so it tracks the pointer
+ * rather than freezing on one point.
+ */
+export function buildAutoZoomsFromCursor(
+  cursor: CursorSample[],
+  motion: MotionSample[],
+  duration: number,
+  opts: AutoZoomOptions = defaultAutoZoom,
+): ZoomEvent[] {
+  if (cursor.length < 8) return [];
+  const sens = clamp(opts.sensitivity, 0, 1);
+  const radius = 0.1 + sens * 0.14;
+
+  // A pointer parked on a static screen is not work. Require real change during
+  // the span before magnifying it.
+  const energies = motion.map((m) => m.energy).sort((a, b) => a - b);
+  const floor = Math.max(0.0008, quantile(energies, 0.55) * 0.25);
+  const energyAt = (t0: number, t1: number) => {
+    const inSpan = motion.filter((m) => m.t >= t0 && m.t <= t1);
+    if (!inSpan.length) return 0;
+    return inSpan.reduce((a, m) => a + m.energy, 0) / inSpan.length;
+  };
+
+  type Dwell = { t0: number; t1: number; x: number; y: number; extent: number };
+  const dwells: Dwell[] = [];
+
+  let i = 0;
+  while (i < cursor.length) {
+    let j = i;
+    let minX = cursor[i].x;
+    let maxX = cursor[i].x;
+    let minY = cursor[i].y;
+    let maxY = cursor[i].y;
+
+    while (j + 1 < cursor.length) {
+      const n = cursor[j + 1];
+      const nMinX = Math.min(minX, n.x);
+      const nMaxX = Math.max(maxX, n.x);
+      const nMinY = Math.min(minY, n.y);
+      const nMaxY = Math.max(maxY, n.y);
+      if (nMaxX - nMinX > radius || nMaxY - nMinY > radius) break;
+      minX = nMinX;
+      maxX = nMaxX;
+      minY = nMinY;
+      maxY = nMaxY;
+      j++;
+    }
+
+    const t0 = cursor[i].t;
+    const t1 = cursor[j].t;
+    if (t1 - t0 >= opts.minHold && energyAt(t0, t1) > floor) {
+      dwells.push({
+        t0,
+        t1,
+        x: (minX + maxX) / 2,
+        y: (minY + maxY) / 2,
+        extent: Math.max(maxX - minX, maxY - minY),
+      });
+    }
+    i = j > i ? j + 1 : i + 1;
+  }
+
+  // Merge dwells that are adjacent in both time and space.
+  const merged: Dwell[] = [];
+  for (const d of dwells) {
+    const last = merged[merged.length - 1];
+    if (last && d.t0 - last.t1 < 0.8 && Math.hypot(d.x - last.x, d.y - last.y) < radius) {
+      last.t1 = d.t1;
+      last.extent = Math.max(last.extent, d.extent);
+    } else {
+      merged.push({ ...d });
+    }
+  }
+
+  const zooms: ZoomEvent[] = merged.map((d) => ({
+    id: uid(),
+    start: clamp(d.t0 - 0.35, 0, duration),
+    end: clamp(d.t1 + 0.45, 0, duration),
+    x: clamp(d.x, 0.1, 0.9),
+    y: clamp(d.y, 0.1, 0.9),
+    scale: clamp(1 + (0.3 - d.extent) * 5, 1.3, opts.maxScale),
+    ramp: clamp((d.t1 - d.t0) * 0.28, 0.35, 0.75),
+    ease: 'smooth' as const,
+    auto: true,
+    follow: true,
+  }));
+
+  zooms.sort((a, b) => b.scale * (b.end - b.start) - a.scale * (a.end - a.start));
+  const kept = zooms.slice(0, opts.maxEvents).sort((a, b) => a.start - b.start);
+
+  return resolveOverlaps(kept, opts.minHold);
+}
+
+/**
+ * Nudges overlapping zooms apart instead of discarding the later one. Two
+ * consecutive dwells routinely sit within a ramp of each other, and dropping the
+ * second loses a real zoom the viewer needed.
+ */
+function resolveOverlaps(zooms: ZoomEvent[], minHold: number): ZoomEvent[] {
+  const gap = 0.2;
+  const out: ZoomEvent[] = [];
+  for (const z of zooms) {
+    const prev = out[out.length - 1];
+    if (!prev || z.start >= prev.end + gap) {
+      out.push(z);
+      continue;
+    }
+    const start = prev.end + gap;
+    // Only keep the trimmed zoom if enough of it survives to be worth playing.
+    if (z.end - start >= Math.min(minHold, 0.8)) {
+      out.push({ ...z, start, ramp: Math.min(z.ramp, (z.end - start) / 2) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Chooses the pointer path when it was recovered reliably and falls back to raw
+ * motion otherwise, so a recording never comes back with nothing.
+ */
+export function buildZooms(
+  motion: MotionSample[],
+  cursor: CursorSample[],
+  cursorConfidence: number,
+  duration: number,
+  opts: AutoZoomOptions = defaultAutoZoom,
+): { zooms: ZoomEvent[]; source: 'cursor' | 'motion' } {
+  if (cursorConfidence > 0.25 && cursor.length > 8) {
+    const zooms = buildAutoZoomsFromCursor(cursor, motion, duration, opts);
+    if (zooms.length > 0) return { zooms, source: 'cursor' };
+  }
+  return { zooms: buildAutoZoomsFromMotion(motion, duration, opts).zooms, source: 'motion' };
+}
+
+/** Motion-only click detection, used when pointer tracking produced nothing. */
+export function fallbackClicks(motion: MotionSample[]): ClickMark[] {
+  return buildAutoZoomsFromMotion(motion, 0, defaultAutoZoom).clicks;
 }

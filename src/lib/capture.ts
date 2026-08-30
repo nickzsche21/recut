@@ -315,7 +315,13 @@ export async function startCapture(opts: CaptureOptions): Promise<CaptureHandle>
         duration,
         hasAudio: !!mixedAudio,
         camBlob: camChunks.length ? new Blob(camChunks, { type }) : undefined,
+        // Live samples only feed the on-screen meter. The track that edits are
+        // built from comes from the offline pass, because this tab is throttled
+        // for most of a real recording.
         motion,
+        cursor: [],
+        cursorConfidence: 0,
+        clicks: [],
       };
     },
   };

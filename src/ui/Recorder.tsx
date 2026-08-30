@@ -33,6 +33,7 @@ export default function Recorder() {
   const [paused, setPaused] = useState(false);
   const [activity, setActivity] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<{ progress: number; message: string }>({ progress: 0, message: '' });
 
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
@@ -66,6 +67,7 @@ export default function Recorder() {
     const h = handleRef.current;
     if (!h) return;
     setPhase('processing');
+    setAnalysis({ progress: 0, message: 'Finishing the take' });
     try {
       const rec = await h.stop();
       handleRef.current = null;
@@ -74,7 +76,12 @@ export default function Recorder() {
         setPhase('idle');
         return;
       }
-      loadRecording(rec);
+
+      // Everything that drives the edit is worked out here, from the decoded
+      // file — not while recording, when this tab is backgrounded and throttled.
+      const { analyzeRecording } = await import('../lib/analyze');
+      const result = await analyzeRecording(rec.blob, setAnalysis);
+      loadRecording({ ...rec, ...result });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Recording failed.');
       setPhase('idle');
@@ -174,6 +181,7 @@ export default function Recorder() {
         activity={activity}
         previewRef={previewRef}
         peek={peek}
+        analysis={analysis}
         onPauseToggle={() => {
           const h = handleRef.current;
           if (!h) return;
@@ -448,6 +456,7 @@ function RecordingView({
   activity,
   previewRef,
   peek,
+  analysis,
   onPauseToggle,
   onStop,
   onCancel,
@@ -459,6 +468,7 @@ function RecordingView({
   activity: number;
   previewRef: React.RefObject<HTMLVideoElement | null>;
   peek: () => MotionSample | null;
+  analysis: { progress: number; message: string };
   onPauseToggle: () => void;
   onStop: () => void;
   onCancel: () => void;
@@ -476,8 +486,17 @@ function RecordingView({
 
         {phase === 'processing' && (
           <div className="mb-8">
-            <div className="text-lg font-medium text-ink-100">Finishing the take…</div>
-            <p className="mt-1.5 text-sm text-ink-400">Muxing the file and reading the motion track.</p>
+            <div className="text-lg font-medium text-ink-100">Working out the edit…</div>
+            <p className="mt-1.5 text-sm text-ink-400">
+              Following your pointer through the recording and placing the zooms.
+            </p>
+            <div className="mx-auto mt-4 w-72 h-1.5 rounded-full bg-ink-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-accent-500 to-rec-500 transition-[width] duration-200"
+                style={{ width: `${Math.round(analysis.progress * 100)}%` }}
+              />
+            </div>
+            <p className="mt-2 text-[11px] font-mono text-ink-500">{analysis.message}</p>
           </div>
         )}
 

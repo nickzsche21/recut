@@ -1,5 +1,6 @@
+import { cursorAt } from './analyze';
 import { gradientById } from './backgrounds';
-import type { Project, ZoomEvent } from './types';
+import type { Project } from './types';
 import { applyEase, clamp, roundRect } from './util';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -19,18 +20,33 @@ export type FrameInput = {
 
 export type ZoomState = { scale: number; x: number; y: number; amount: number };
 
+/** How far a following zoom may drift from its anchor, in normalised units. */
+const FOLLOW_LEASH = 0.16;
+
 /** The effective zoom at a moment of source time. */
-export function computeZoom(zooms: ZoomEvent[], t: number): ZoomState {
+export function computeZoom(p: Project, t: number): ZoomState {
   let best: ZoomState = { scale: 1, x: 0.5, y: 0.5, amount: 0 };
-  for (const z of zooms) {
+  for (const z of p.zooms) {
     if (t < z.start || t > z.end) continue;
     const ramp = Math.max(0.01, Math.min(z.ramp, (z.end - z.start) / 2));
-    let p = 1;
-    if (t < z.start + ramp) p = (t - z.start) / ramp;
-    else if (t > z.end - ramp) p = (z.end - t) / ramp;
-    p = applyEase(clamp(p, 0, 1), z.ease);
-    if (p <= best.amount) continue;
-    best = { scale: 1 + (z.scale - 1) * p, x: z.x, y: z.y, amount: p };
+    let prog = 1;
+    if (t < z.start + ramp) prog = (t - z.start) / ramp;
+    else if (t > z.end - ramp) prog = (z.end - t) / ramp;
+    prog = applyEase(clamp(prog, 0, 1), z.ease);
+    if (prog <= best.amount) continue;
+
+    let fx = z.x;
+    let fy = z.y;
+    if (z.follow) {
+      const c = cursorAt(p.cursor, t, p.cursorFx.smoothing);
+      if (c) {
+        // Track the pointer, but on a leash: an unrestrained follow swings the
+        // frame around on every flick of the mouse and reads as a wobble.
+        fx = z.x + clamp((c.x - z.x) * 0.6, -FOLLOW_LEASH, FOLLOW_LEASH);
+        fy = z.y + clamp((c.y - z.y) * 0.6, -FOLLOW_LEASH, FOLLOW_LEASH);
+      }
+    }
+    best = { scale: 1 + (z.scale - 1) * prog, x: clamp(fx, 0, 1), y: clamp(fy, 0, 1), amount: prog };
   }
   return best;
 }
@@ -124,7 +140,7 @@ export function renderFrame(ctx: Ctx2D, W: number, H: number, p: Project, f: Fra
     ctx.restore();
   }
 
-  const z = computeZoom(p.zooms, f.tSrc);
+  const z = computeZoom(p, f.tSrc);
   const dw = st.w * z.scale;
   const dh = st.h * z.scale;
   // Centre the focal point, then clamp so the video always covers the stage.
@@ -138,8 +154,9 @@ export function renderFrame(ctx: Ctx2D, W: number, H: number, p: Project, f: Fra
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(f.source, dx, dy, dw, dh);
 
-  // Ripples sit inside the clip so they zoom with the content.
-  paintClicks(ctx, p, f.tSrc, dx, dy, dw, dh);
+  // Pointer effects sit inside the clip so they zoom with the content.
+  paintCursorGlow(ctx, p, f.tSrc, dx, dy, dw, dh);
+  if (p.cursorFx.ripples) paintClicks(ctx, p, f.tSrc, dx, dy, dw, dh);
 
   if (p.spotlight > 0 && z.amount > 0) {
     const cx = dx + z.x * dw;
@@ -166,6 +183,40 @@ export function renderFrame(ctx: Ctx2D, W: number, H: number, p: Project, f: Fra
     paintCam(ctx, W, H, p, f.cam, f.camW, f.camH);
   }
 
+  ctx.restore();
+}
+
+/**
+ * A soft glow tied to the recovered pointer path. The real pointer is baked into
+ * the captured pixels and cannot be removed, so this lifts it out of the frame
+ * rather than replacing it.
+ */
+function paintCursorGlow(ctx: Ctx2D, p: Project, t: number, dx: number, dy: number, dw: number, dh: number) {
+  const fx = p.cursorFx;
+  if (fx.highlight <= 0 || p.cursor.length === 0) return;
+  const c = cursorAt(p.cursor, t, fx.smoothing);
+  if (!c) return;
+
+  const cx = dx + c.x * dw;
+  const cy = dy + c.y * dh;
+  const r = Math.max(8, clamp(fx.highlightSize, 0.01, 0.2) * Math.min(dw, dh));
+  const a = clamp(fx.highlight, 0, 1);
+
+  ctx.save();
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  g.addColorStop(0, `rgba(255,255,255,${0.3 * a})`);
+  g.addColorStop(0.55, `rgba(255,255,255,${0.11 * a})`);
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(255,255,255,${0.34 * a})`;
+  ctx.lineWidth = Math.max(1, r * 0.045);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 }
 

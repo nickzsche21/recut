@@ -197,7 +197,8 @@ export default function Inspector() {
         }
       >
         <p className="text-[11px] text-ink-400 leading-relaxed -mt-1">
-          {autoCount} automatic {autoCount === 1 ? 'zoom' : 'zooms'} from the motion track.
+          {autoCount} automatic {autoCount === 1 ? 'zoom' : 'zooms'} from{' '}
+          {rec && rec.cursorConfidence > 0.25 ? 'where your pointer settled' : 'screen motion'}.
         </p>
         <Slider
           label="Sensitivity"
@@ -283,6 +284,14 @@ export default function Inspector() {
               ]}
             />
           </div>
+          <Toggle
+            label="Follow the pointer"
+            checked={zoom.follow}
+            onChange={(follow) => {
+              updateZoom(zoom.id, { follow });
+              commit();
+            }}
+          />
           <Slider
             label="Focus X"
             value={zoom.x}
@@ -359,6 +368,56 @@ export default function Inspector() {
         </Section>
       )}
 
+      <Section title="Pointer">
+        {rec && rec.cursorConfidence > 0 ? (
+          <p className="text-[11px] text-ink-400 leading-relaxed -mt-1">
+            Pointer tracked across {(rec.cursorConfidence * 100).toFixed(0)}% of the recording.
+            Zooms marked <span className="text-accent-400">follow</span> track it as it moves.
+          </p>
+        ) : (
+          <p className="text-[11px] text-ink-500 leading-relaxed -mt-1">
+            The pointer couldn't be picked out of this recording, so zooms were placed from screen
+            motion instead. Heavy animation or video playback usually causes this.
+          </p>
+        )}
+        <Slider
+          label="Highlight"
+          value={project.cursorFx.highlight}
+          min={0}
+          max={1}
+          onChange={(highlight) => live({ cursorFx: { ...project.cursorFx, highlight } })}
+          onCommit={commit}
+          format={(v) => (v === 0 ? 'Off' : `${(v * 100).toFixed(0)}%`)}
+        />
+        <Slider
+          label="Highlight size"
+          value={project.cursorFx.highlightSize}
+          min={0.02}
+          max={0.16}
+          step={0.005}
+          onChange={(highlightSize) => live({ cursorFx: { ...project.cursorFx, highlightSize } })}
+          onCommit={commit}
+          format={(v) => `${(v * 100).toFixed(0)}%`}
+        />
+        <Slider
+          label="Path smoothing"
+          value={project.cursorFx.smoothing}
+          min={0}
+          max={1}
+          onChange={(smoothing) => live({ cursorFx: { ...project.cursorFx, smoothing } })}
+          onCommit={commit}
+          format={(v) => (v === 0 ? 'Raw' : `${(v * 100).toFixed(0)}%`)}
+        />
+        <Toggle
+          label="Click ripples"
+          checked={project.cursorFx.ripples}
+          onChange={(ripples) => patch({ cursorFx: { ...project.cursorFx, ripples } })}
+        />
+        <p className="text-[11px] text-ink-500 leading-relaxed">
+          {project.clicks.length} click{project.clicks.length === 1 ? '' : 's'} detected.
+        </p>
+      </Section>
+
       <Section title="Polish">
         <Slider
           label="Spotlight"
@@ -383,9 +442,6 @@ export default function Inspector() {
             format={(v) => `${(v * 100).toFixed(0)}%`}
           />
         )}
-        <p className="text-[11px] text-ink-500 leading-relaxed">
-          {project.clicks.length} interaction ripples detected.
-        </p>
       </Section>
     </aside>
   );

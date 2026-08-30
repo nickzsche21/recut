@@ -68,7 +68,7 @@ export default function LivePreview({
       const p = projectRef.current;
       // One synthetic zoom spanning "now" reuses the real compositor path.
       p.zooms = scale > 1.005 ? [
-        { id: 'live', start: -1, end: 1e9, x: fx, y: fy, scale, ramp: 0.01, ease: 'linear', auto: true },
+        { id: 'live', start: -1, end: 1e9, x: fx, y: fy, scale, ramp: 0.01, ease: 'linear', auto: true, follow: false },
       ] : [];
 
       renderFrame(ctx, canvas.width, canvas.height, p, {

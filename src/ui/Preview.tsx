@@ -193,7 +193,7 @@ export default function Preview() {
     const px = ((e.clientX - r.left) / r.width) * canvas.width;
     const py = ((e.clientY - r.top) / r.height) * canvas.height;
     const st = stageRect(canvas.width, canvas.height, v.videoWidth, v.videoHeight, project.frame.padding);
-    const zs = computeZoom(project.zooms, v.currentTime);
+    const zs = computeZoom(project, v.currentTime);
     const dw = st.w * zs.scale;
     const dh = st.h * zs.scale;
     const dx = clamp(st.x + st.w / 2 - zs.x * dw, st.x + st.w - dw, st.x);

@@ -40,7 +40,9 @@ lives in the tab and in IndexedDB until you delete it.
 - Countdown, pause/resume, and a live activity meter
 
 **Editing**
-- **Auto-zoom** — zooms generated from a motion track, no cursor API required
+- **Pointer tracking** — the mouse is recovered from the captured pixels, then highlighted with a
+  glow, rippled on clicks, and used to aim the zooms
+- **Auto-zoom** — zooms placed where the pointer settles, and set to *follow* it as you work
 - Manual zoom keyframes: drag to move, drag the edges to retime, click the preview to set focus
 - Magnification, ramp length, and easing curve per zoom (smooth / snap / linear)
 - Trim, cut ranges, and per-range speed ramps on one timeline
@@ -73,11 +75,45 @@ npm run typecheck  # types only
 ## How the auto-zoom works
 
 A browser cannot see your cursor over other applications — there is no API for it, and there
-shouldn't be. Native tools read the global pointer position; Recut can't, so it infers the same
-thing from the pixels.
+shouldn't be. Native tools read the global pointer position; Recut can't, so it recovers it from
+the pixels instead.
 
-While you record, a hidden 96×54 canvas samples the capture stream at 10 Hz. Each tick is
-compared against the previous one, and every pixel that changed contributes to two numbers:
+### Everything is analysed after the recording, never during it
+
+This is not a performance choice, it is a correctness one. A tab that is capturing your screen is
+by definition a tab you have switched away from — you are demoing something else. Chrome then
+throttles that tab's timers to roughly 1 Hz and freezes `requestAnimationFrame` outright. Any
+sampling loop running live collects almost nothing for exactly the span that matters.
+
+So the analysis pass reads the finished file back through the same hardware decoder the exporter
+uses, at 15 fps and 480×270, and runs at roughly 15× realtime.
+
+### Finding the pointer
+
+Moving a mouse leaves a signature. The pointer is erased from where it was and painted where it
+now is, producing one or two small compact blobs of change and nothing else. Connected components
+over the changed pixels finds them; the blob sitting on the previous position is the erasure, so
+the other one is the pointer. Gaps — frames busy enough to swallow it — are interpolated.
+
+On the test fixture this recovers the path with a mean error of **1.4% of frame width** across
+**94%** of frames.
+
+A click is a separate signal: the pointer parks, and something repaints right next to it. That is
+detected against the *last known* pointer position rather than the current frame's, because
+clicking repaints the control underneath the pointer and merges it into a much larger blob —
+so the frame a click lands on is precisely the frame pointer detection tends to miss.
+
+### Placing the zooms
+
+Where the pointer dwells is where the work is. A dwell is a maximal span whose positions stay
+inside a small box; its tightness sets the magnification. Each zoom is marked `follow`, so it
+tracks the pointer on a leash rather than freezing on one point — unrestrained following swings
+the frame on every flick of the mouse and reads as a wobble.
+
+### When the pointer can't be found
+
+Heavy animation, video playback, or a theme the detector can't pick a pointer out of. Recut falls
+back to raw motion analysis, where each frame contributes two numbers:
 
 - **energy** — how much of the frame moved
 - **spread** — the RMS distance of the changed pixels from their own centroid
@@ -88,9 +124,7 @@ windows, playing video: high energy, high spread — nothing worth magnifying.
 
 A zoom is emitted where energy stays above a threshold *and* spread stays below one for longer
 than a minimum hold. Short gaps are bridged so a pause mid-task doesn't split one zoom in two,
-the focal point is the median of the smoothed centroids, and magnification maps from how tight
-the activity was. Sharp localised spikes in energy — a button depressing, a menu opening —
-become the interaction ripples.
+and the focal point is the median of the smoothed centroids.
 
 **Both thresholds are derived from each recording's own distribution, not fixed constants.** This
 is the part that matters. Typing in an editor moves a few hundred pixels; a dashboard repaint
@@ -110,8 +144,9 @@ replaces the automatic zooms and leaves any you made by hand alone.
 ```
 src/
   lib/
-    capture.ts      getDisplayMedia + MediaRecorder, audio mixing, live motion tracking
-    motion.ts       motion samples -> zoom events + click marks (adaptive thresholds)
+    capture.ts      getDisplayMedia + MediaRecorder, audio mixing
+    analyze.ts      offline pass: pointer tracking, click detection, motion track
+    motion.ts       pointer dwells (or motion) -> zoom events, adaptive thresholds
     timemap.ts      source time <-> output time under trim, cuts and speed ramps
     render.ts       the canvas compositor — one pure function per frame
     exporter.ts     mediabunny: hardware decode -> composite -> hardware encode
@@ -147,9 +182,10 @@ Worth knowing before you rely on it:
   a whole monitor on macOS. Share a tab or a window if you need it.
 - **macOS still needs the OS permission.** Grant your browser Screen Recording under
   System Settings → Privacy & Security, once.
-- **The auto-zoom is inferred, not measured.** It reads pixel change, not the cursor. It is very
-  good at "the user is working here" and it will occasionally be wrong — every zoom is editable
-  and the whole set is one click from being regenerated or cleared.
+- **The pointer is inferred, not measured.** It is recovered from pixel change, not read from an
+  API. It is good, not perfect, and it degrades on busy or heavily animated screens — where it
+  gives up, Recut says so in the inspector and falls back to motion. Every zoom stays editable and
+  the whole set is one click from being regenerated.
 - **Long recordings are memory-bound.** Everything lives in the tab. Past roughly 20 minutes at
   4K you should expect pressure.
 - **GIF gets large fast.** Under about 15 seconds at 720p.

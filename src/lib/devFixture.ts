@@ -1,13 +1,51 @@
 /**
- * Dev-only: builds a synthetic take so the editor and export path can be driven
- * without a real screen capture. Stripped from production builds.
+ * Dev-only: builds a synthetic take with a real drawn pointer, so the analysis
+ * pass can be exercised without a live screen capture. Stripped from production.
  */
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_MEDIUM } from 'mediabunny';
-import type { MotionSample, Recording } from './types';
+import type { Recording } from './types';
 
-export async function makeSyntheticTake(seconds = 5, fps = 30): Promise<Recording> {
-  const W = 1280;
-  const H = 720;
+const W = 1280;
+const H = 720;
+
+/** Ground-truth pointer path: travel, dwell, travel, dwell. */
+export function fixturePath(t: number, seconds: number) {
+  const a = { x: 0.28, y: 0.62 };
+  const b = { x: 0.76, y: 0.3 };
+  const p1 = seconds * 0.12;
+  const p2 = seconds * 0.5;
+  const p3 = seconds * 0.62;
+  if (t < p1) return { x: 0.5 + (a.x - 0.5) * (t / p1), y: 0.5 + (a.y - 0.5) * (t / p1) };
+  if (t < p2) return { x: a.x + Math.sin(t * 5) * 0.012, y: a.y + Math.cos(t * 4) * 0.012 };
+  if (t < p3) {
+    const k = (t - p2) / (p3 - p2);
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  }
+  return { x: b.x + Math.sin(t * 6) * 0.011, y: b.y + Math.cos(t * 5) * 0.011 };
+}
+
+function drawPointer(g: OffscreenCanvasRenderingContext2D, x: number, y: number) {
+  // A conventional arrow: white fill, dark outline, about 20px tall at 720p.
+  g.save();
+  g.translate(x, y);
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(0, 17);
+  g.lineTo(4.5, 13);
+  g.lineTo(7.5, 19.5);
+  g.lineTo(10.5, 18);
+  g.lineTo(7.5, 11.5);
+  g.lineTo(12.5, 11);
+  g.closePath();
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#000';
+  g.lineWidth = 1.4;
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
+export async function makeSyntheticTake(seconds = 8, fps = 30): Promise<Recording> {
   const canvas = new OffscreenCanvas(W, H);
   const g = canvas.getContext('2d');
   if (!g) throw new Error('no 2d context');
@@ -17,30 +55,29 @@ export async function makeSyntheticTake(seconds = 5, fps = 30): Promise<Recordin
   output.addVideoTrack(src, { frameRate: fps });
   await output.start();
 
-  const motion: MotionSample[] = [];
   const total = seconds * fps;
+  const clickFrames = [Math.round(total * 0.3), Math.round(total * 0.42), Math.round(total * 0.85)];
+
   for (let f = 0; f < total; f++) {
     const t = f / fps;
-    g.fillStyle = '#101018';
+    g.fillStyle = '#14141c';
     g.fillRect(0, 0, W, H);
-    g.fillStyle = '#2c2c38';
-    for (let i = 0; i < 12; i++) g.fillRect(40, 40 + i * 52, 300, 30);
+    g.fillStyle = '#1d1d28';
+    g.fillRect(0, 0, 320, H);
+    g.fillStyle = '#2c2c3a';
+    for (let i = 0; i < 11; i++) g.fillRect(28, 34 + i * 56, 240, 26);
 
-    // First half: fidgeting in one spot (should earn a zoom).
-    // Second half: a wide sweep (should stay wide).
-    const dwell = t < seconds * 0.56;
-    const bx = dwell ? 0.72 + Math.sin(t * 9) * 0.012 : 0.1 + ((t - seconds * 0.56) / (seconds * 0.44)) * 0.8;
-    const by = dwell ? 0.3 + Math.cos(t * 7) * 0.012 : 0.8;
-
-    g.fillStyle = '#f43f5e';
-    g.fillRect(bx * W - 40, by * H - 40, 80, 80);
-    g.fillStyle = '#fff';
-    g.font = '28px sans-serif';
-    g.fillText(`${t.toFixed(1)}s`, bx * W - 26, by * H + 8);
-
-    if (f % 3 === 0) {
-      motion.push({ t, x: bx, y: by, energy: dwell ? 0.09 : 0.05, spread: dwell ? 0.12 : 0.62 });
+    // A content pane that only repaints right around a "click".
+    g.fillStyle = '#1a1a24';
+    g.fillRect(380, 60, 820, 560);
+    const clicking = clickFrames.some((cf) => f >= cf && f < cf + 4);
+    const c = fixturePath(t, seconds);
+    if (clicking) {
+      g.fillStyle = '#3b3b52';
+      g.fillRect(c.x * W - 60, c.y * H - 22, 130, 44);
     }
+
+    drawPointer(g, c.x * W, c.y * H);
     await src.add(t, 1 / fps);
   }
 
@@ -57,6 +94,9 @@ export async function makeSyntheticTake(seconds = 5, fps = 30): Promise<Recordin
     height: H,
     duration: seconds,
     hasAudio: false,
-    motion,
+    motion: [],
+    cursor: [],
+    cursorConfidence: 0,
+    clicks: [],
   };
 }

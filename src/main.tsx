@@ -9,8 +9,13 @@ if (import.meta.env.DEV) {
   const w = window as unknown as { __recut: typeof useStore; __fixture: () => Promise<void> };
   w.__recut = useStore;
   w.__fixture = async () => {
-    const { makeSyntheticTake } = await import('./lib/devFixture');
-    useStore.getState().loadRecording(await makeSyntheticTake());
+    const [{ makeSyntheticTake }, { analyzeRecording }] = await Promise.all([
+      import('./lib/devFixture'),
+      import('./lib/analyze'),
+    ]);
+    const rec = await makeSyntheticTake();
+    const a = await analyzeRecording(rec.blob, () => {});
+    useStore.getState().loadRecording({ ...rec, ...a });
   };
 }
 

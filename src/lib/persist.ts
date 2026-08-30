@@ -15,6 +15,9 @@ type StoredTake = {
   duration: number;
   hasAudio: boolean;
   motion: Recording['motion'];
+  cursor: Recording['cursor'];
+  cursorConfidence: number;
+  clicks: Recording['clicks'];
   project: Project;
 };
 
@@ -87,6 +90,9 @@ export function takeToRecording(t: StoredTake): Recording {
     duration: t.duration,
     hasAudio: t.hasAudio,
     motion: t.motion,
+    cursor: t.cursor ?? [],
+    cursorConfidence: t.cursorConfidence ?? 0,
+    clicks: t.clicks ?? [],
   };
 }
 

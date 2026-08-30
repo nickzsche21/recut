@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { buildAutoZooms, defaultAutoZoom, type AutoZoomOptions } from './motion';
+import { buildZooms, defaultAutoZoom, fallbackClicks, type AutoZoomOptions } from './motion';
 import { deleteTake, saveTake } from './persist';
 import { TimeMap } from './timemap';
 import {
@@ -86,8 +86,15 @@ export const useStore = create<State>((set, get) => ({
     const next: Project = project
       ? base
       : (() => {
-          const { zooms, clicks } = buildAutoZooms(rec.motion, rec.duration, get().auto);
-          return { ...base, name: `Recording ${new Date(rec.createdAt).toLocaleString()}`, trimOut: rec.duration, zooms, clicks };
+          const { zooms } = buildZooms(rec.motion, rec.cursor, rec.cursorConfidence, rec.duration, get().auto);
+          return {
+            ...base,
+            name: `Recording ${new Date(rec.createdAt).toLocaleString()}`,
+            trimOut: rec.duration,
+            zooms,
+            cursor: rec.cursor,
+            clicks: rec.clicks.length ? rec.clicks : fallbackClicks(rec.motion),
+          };
         })();
     set({ recording: rec, project: next, screen: 'edit', playhead: 0, playing: false, history: [], future: [], selectedZoom: null });
     void saveTake(rec, next);
@@ -143,6 +150,7 @@ export const useStore = create<State>((set, get) => ({
       ramp: 0.5,
       ease: 'smooth',
       auto: false,
+      follow: false,
     };
     get().patch({ zooms: [...project.zooms, z].sort((a, b) => a.start - b.start) });
     set({ selectedZoom: z.id });
@@ -160,12 +168,20 @@ export const useStore = create<State>((set, get) => ({
     const { recording, auto } = get();
     if (!recording) return;
     const merged = { ...auto, ...opts };
-    const { zooms, clicks } = buildAutoZooms(recording.motion, recording.duration, merged);
+    const { zooms, source } = buildZooms(
+      recording.motion,
+      recording.cursor,
+      recording.cursorConfidence,
+      recording.duration,
+      merged,
+    );
     set({ auto: merged });
     // Hand-made zooms survive a regenerate; only the automatic ones are replaced.
     const manual = get().project.zooms.filter((z) => !z.auto);
-    get().patch({ zooms: [...manual, ...zooms].sort((a, b) => a.start - b.start), clicks });
-    get().notify(`${zooms.length} zoom${zooms.length === 1 ? '' : 's'} detected`);
+    get().patch({ zooms: [...manual, ...zooms].sort((a, b) => a.start - b.start) });
+    get().notify(
+      `${zooms.length} zoom${zooms.length === 1 ? '' : 's'} from ${source === 'cursor' ? 'the pointer path' : 'screen motion'}`,
+    );
   },
 
   clearZooms: () => get().patch({ zooms: [] }),

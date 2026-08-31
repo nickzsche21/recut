@@ -158,6 +158,9 @@ export async function startCapture(opts: CaptureOptions): Promise<CaptureHandle>
   const screen = await navigator.mediaDevices.getDisplayMedia({
     video: {
       frameRate: { ideal: opts.fps, max: 60 },
+      // Without this the pointer may not be composited into the stream at all,
+      // and pointer tracking has nothing to find.
+      cursor: 'always',
       // Chrome honours these as hints for the picker's default selection.
       ...(opts.preferMonitor ? { displaySurface: 'monitor' } : {}),
     } as MediaTrackConstraints,
@@ -322,6 +325,7 @@ export async function startCapture(opts: CaptureOptions): Promise<CaptureHandle>
         cursor: [],
         cursorConfidence: 0,
         clicks: [],
+        displaySurface: (settings as { displaySurface?: string }).displaySurface,
       };
     },
   };

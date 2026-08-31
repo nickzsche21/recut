@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '../lib/store';
+import { DiagnosticsBanner } from './Diagnostics';
 import ExportDialog from './ExportDialog';
 import { IconBack, IconDownload, IconRedo, IconUndo } from './Icons';
 import Inspector from './Inspector';
@@ -75,6 +76,7 @@ export default function Editor() {
 
       <div className="flex-1 min-h-0 flex">
         <div className="flex-1 min-w-0 flex flex-col">
+          <DiagnosticsBanner />
           <Preview />
           <Timeline />
         </div>

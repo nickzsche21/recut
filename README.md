@@ -110,6 +110,16 @@ inside a small box; its tightness sets the magnification. Each zoom is marked `f
 tracks the pointer on a leash rather than freezing on one point — unrestrained following swings
 the frame on every flick of the mouse and reads as a wobble.
 
+### When it doesn't work, it says so
+
+Every take carries a **Diagnostics** panel and, when something went wrong, a banner naming the
+cause in plain language: you shared a browser tab (Chrome does not draw the cursor into a shared
+tab, so there is nothing to track), too much of the screen was moving, the pointer never settled,
+or analysis failed outright. `Copy diagnostics` puts the raw numbers on the clipboard.
+
+Analysis failure never costs the take. The footage is the part that cannot be recreated, so the
+editor opens regardless and you can still trim, style, export and place zooms by hand.
+
 ### When the pointer can't be found
 
 Heavy animation, video playback, or a theme the detector can't pick a pointer out of. Recut falls
@@ -178,6 +188,9 @@ The app loads in about 90 KB.
 Worth knowing before you rely on it:
 
 - **Chromium desktop only.** `getDisplayMedia` and WebCodecs. Safari and Firefox will not work.
+- **Share a window or a screen, not a tab.** Chrome does not composite the mouse cursor into a
+  shared browser tab, so pointer tracking, cursor highlighting and click ripples all need Window
+  or Entire Screen.
 - **System audio needs a tab or window share.** Chrome does not offer system audio when you pick
   a whole monitor on macOS. Share a tab or a window if you need it.
 - **macOS still needs the OS permission.** Grant your browser Screen Recording under

@@ -101,6 +101,19 @@ export type MotionSample = {
   spread: number;
 };
 
+/** What the analysis pass actually saw — surfaced in the editor's diagnostics. */
+export type AnalysisStats = {
+  frames: number;
+  /** Mean fraction of the frame that changed between samples. */
+  avgChangedFrac: number;
+  /** Frames where the pointer was directly observed. */
+  seen: number;
+  /** Frames skipped for pointer tracking because too much was moving. */
+  tooBusy: number;
+  ms: number;
+  error?: string;
+};
+
 export type Recording = {
   id: string;
   createdAt: number;
@@ -120,6 +133,9 @@ export type Recording = {
   cursorConfidence: number;
   /** Clicks inferred during analysis. */
   clicks: ClickMark[];
+  /** 'monitor' | 'window' | 'browser' — Chrome omits the cursor for 'browser'. */
+  displaySurface?: string;
+  stats?: AnalysisStats;
 };
 
 export type Project = {

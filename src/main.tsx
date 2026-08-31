@@ -13,7 +13,7 @@ if (import.meta.env.DEV) {
       import('./lib/devFixture'),
       import('./lib/analyze'),
     ]);
-    const rec = await makeSyntheticTake();
+    const rec = await makeSyntheticTake({ hard: true, width: 1920, height: 1080 });
     const a = await analyzeRecording(rec.blob, () => {});
     useStore.getState().loadRecording({ ...rec, ...a });
   };

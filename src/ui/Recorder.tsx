@@ -79,9 +79,25 @@ export default function Recorder() {
 
       // Everything that drives the edit is worked out here, from the decoded
       // file — not while recording, when this tab is backgrounded and throttled.
-      const { analyzeRecording } = await import('../lib/analyze');
-      const result = await analyzeRecording(rec.blob, setAnalysis);
-      loadRecording({ ...rec, ...result });
+      // A failure here must never cost the take: the footage is the part that
+      // cannot be recreated, so fall through to the editor without the analysis.
+      try {
+        const { analyzeRecording } = await import('../lib/analyze');
+        const result = await analyzeRecording(rec.blob, setAnalysis);
+        loadRecording({ ...rec, ...result });
+      } catch (e) {
+        loadRecording({
+          ...rec,
+          stats: {
+            frames: 0,
+            avgChangedFrac: 0,
+            seen: 0,
+            tooBusy: 0,
+            ms: 0,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        });
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Recording failed.');
       setPhase('idle');

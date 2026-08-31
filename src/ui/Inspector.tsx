@@ -3,6 +3,7 @@ import { GRADIENTS, gradientCss } from '../lib/backgrounds';
 import { useStore } from '../lib/store';
 import type { AspectId, CamShape, Corner, Ease } from '../lib/types';
 import { formatTime } from '../lib/util';
+import { DiagnosticsPanel } from './Diagnostics';
 import { IconSparkle, IconTrash } from './Icons';
 import { Section, Segmented, Slider, Toggle } from './bits';
 
@@ -416,6 +417,10 @@ export default function Inspector() {
         <p className="text-[11px] text-ink-500 leading-relaxed">
           {project.clicks.length} click{project.clicks.length === 1 ? '' : 's'} detected.
         </p>
+      </Section>
+
+      <Section title="Diagnostics">
+        <DiagnosticsPanel />
       </Section>
 
       <Section title="Polish">

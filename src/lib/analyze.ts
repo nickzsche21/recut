@@ -1,5 +1,5 @@
 import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny';
-import type { ClickMark, CursorSample, MotionSample } from './types';
+import type { AnalysisStats, ClickMark, CursorSample, MotionSample } from './types';
 import { clamp } from './util';
 
 /**
@@ -26,6 +26,7 @@ export type AnalysisResult = {
   clicks: ClickMark[];
   /** Fraction of frames where the pointer was actually observed. */
   cursorConfidence: number;
+  stats: AnalysisStats;
 };
 
 type Cluster = { cx: number; cy: number; count: number; w: number; h: number };
@@ -132,17 +133,26 @@ export async function analyzeRecording(
   onProgress({ progress: 0, message: 'Opening the recording' });
 
   const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const started = performance.now();
+  const bail = (error: string): AnalysisResult => ({
+    motion: [],
+    cursor: [],
+    clicks: [],
+    cursorConfidence: 0,
+    stats: { frames: 0, avgChangedFrac: 0, seen: 0, tooBusy: 0, ms: performance.now() - started, error },
+  });
+
   const track = await input.getPrimaryVideoTrack();
-  if (!track) return { motion: [], cursor: [], clicks: [], cursorConfidence: 0 };
+  if (!track) return bail('The recording has no video track.');
 
   const duration = await input.computeDuration().catch(() => 0);
   if (!Number.isFinite(duration) || duration <= 0) {
-    return { motion: [], cursor: [], clicks: [], cursorConfidence: 0 };
+    return bail('The recording reports no duration, so it could not be stepped through.');
   }
 
   const canvas = new OffscreenCanvas(AW, AH);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return { motion: [], cursor: [], clicks: [], cursorConfidence: 0 };
+  if (!ctx) return bail('No offscreen canvas available for analysis.');
 
   const count = Math.max(2, Math.floor(duration * FPS));
   const timestamps: number[] = [];
@@ -162,6 +172,10 @@ export async function analyzeRecording(
   let stationaryFor = 0;
   let lastClickT = -10;
   let i = 0;
+  let fracSum = 0;
+  let fracCount = 0;
+  let tooBusy = 0;
+  let decoded = 0;
 
   const sink = new VideoSampleSink(track);
   onProgress({ progress: 0.02, message: 'Reading frames' });
@@ -177,6 +191,7 @@ export async function analyzeRecording(
     }
     ctx.drawImage(sample.toCanvasImageSource(), 0, 0, AW, AH);
     sample.close();
+    decoded++;
 
     const data = ctx.getImageData(0, 0, AW, AH).data;
     for (let p = 0, q = 0; p < N; p++, q += 4) {
@@ -236,6 +251,8 @@ export async function analyzeRecording(
 
     // Cursor tracking only makes sense when the pointer isn't drowned out.
     const changedFrac = changedLen / N;
+    fracSum += changedFrac;
+    fracCount++;
     if (changedFrac < 0.06) {
       const clusters = findClusters(mask, changed, changedLen);
 
@@ -265,6 +282,7 @@ export async function analyzeRecording(
         raw.push(null);
       }
     } else {
+      tooBusy++;
       raw.push(null);
     }
 
@@ -284,6 +302,13 @@ export async function analyzeRecording(
     cursor,
     clicks: clickCandidates.slice(0, 400),
     cursorConfidence: raw.length ? seenCount / raw.length : 0,
+    stats: {
+      frames: decoded,
+      avgChangedFrac: fracCount ? fracSum / fracCount : 0,
+      seen: seenCount,
+      tooBusy,
+      ms: performance.now() - started,
+    },
   };
 }
 
